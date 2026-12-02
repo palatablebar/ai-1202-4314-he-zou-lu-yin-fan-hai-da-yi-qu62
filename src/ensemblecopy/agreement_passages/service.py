@@ -17,8 +17,12 @@ def collect_hits(rows, dictionary, latest, budget):
     terms = dictionary.positive
     indexed = document_set.lexical(terms,unmasked)
     nearby = document_set.secondary(terms,unmasked)
-    labeled = domain_lane(document_set,dictionary,indexed.keys()|nearby.keys())
-    lane_data = {'lexical':indexed,'character':nearby,'domain':labeled}
+    code_nearby = document_set.session_code_recall(terms,unmasked)
+    character_lane = dict(nearby)
+    for name, weight in code_nearby.items():
+        character_lane[name] = max(character_lane.get(name,0.0), weight)
+    labeled = domain_lane(document_set,dictionary,indexed.keys()|character_lane.keys())
+    lane_data = {'lexical':indexed,'character':character_lane,'domain':labeled}
     ledger = rank_fuse(lane_data,budget)
     ordered = sorted(ledger,key=lambda item:(-ledger[item][0],item))
     compact = tuple(Hit(document_set.documents[item],*ledger[item],document_set.matched(item,terms),latest.number) for item in ordered)

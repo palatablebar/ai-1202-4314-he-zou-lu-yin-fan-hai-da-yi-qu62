@@ -34,8 +34,21 @@ class RequestDialogue:
 
     @classmethod
     def read(cls, values):
-        supported = {'custodian', 'edition_tag', 'locale', 'part', 'quote_limit', 'requested_take'}
-        unknown = sorted(values.keys() - supported)
+        # Operational verification-budget controls are carried alongside the
+        # business facts but consumed by the sign-off ledger, not by the
+        # contract adjudication itself.  Explicit aliases and any
+        # ``*budget*`` / ``*_quota`` control are accepted; other unknown facts
+        # still raise UNKNOWN_QUERY_FACT.
+        from ..copy_advice.signoff import BUDGET_KEYS
+        supported = {'custodian', 'edition_tag', 'locale', 'part', 'quote_limit', 'requested_take',
+                     *BUDGET_KEYS}
+
+        def is_budget_control(name):
+            folded = name.casefold()
+            return 'budget' in folded or folded.endswith('_quota')
+
+        unknown = sorted(key for key in values.keys()
+                         if key not in supported and not is_budget_control(key))
         if unknown:
             raise Problem('UNKNOWN_QUERY_FACT', unknown[0])
         parsed = cls(

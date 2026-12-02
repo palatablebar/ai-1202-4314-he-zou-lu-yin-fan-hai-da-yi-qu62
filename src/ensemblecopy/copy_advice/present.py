@@ -9,10 +9,16 @@ def delivery_view(selected, position):
     return contract | ranking | provenance
 
 
-def compile_result(frame, query, retrieved, decided):
+def compile_result(frame, query, retrieved, decided, selection=None):
     offered = len(decided.allowed)
-    kept = min(offered,frame.size)
-    slices = [(choice,index) for index,choice in enumerate(decided.allowed,1) if index<=kept]
+    if selection is None:
+        kept = min(offered, frame.size)
+        slices = [(choice,index) for index,choice in enumerate(decided.allowed,1) if index<=kept]
+    else:
+        # The budgeted sign-off walk already ordered the accepted decisions in
+        # fused rank order and applied the verification budget / slot cap.
+        slices = [(choice,index) for index,choice in enumerate(selection,1)]
+    kept = len(slices)
     output = [delivery_view(choice,rating) for choice,rating in slices]
     withheld = Counter()
     for violation in decided.withheld:
@@ -38,17 +44,34 @@ from .contracts import Receipt
 from ..primitives import Problem
 
 
-def render(frame, terms, retrieval, policy):
+def render(frame, terms, retrieval, policy, signoff=None):
     if terms.edition != policy.edition or retrieval.edition != terms.edition:
         raise Problem('RECEIPT_VERSION_MISMATCH', status=409)
-    entries, reasons, metrics = compile_result(frame, terms, retrieval, policy)
-    receipt = {'status':'matched' if entries else 'insufficient_evidence', 'operation':'ask-recording',
+    selection = signoff.accepted_decisions if signoff is not None else None
+    entries, reasons, metrics = compile_result(frame, terms, retrieval, policy, selection)
+    if entries:
+        status = 'matched'
+    elif signoff is not None and signoff.pending:
+        # 核对预算耗尽且候选被截断、又没有可签条款：回执记为待核。
+        status = 'pending_verification'
+    else:
+        status = 'insufficient_evidence'
+    receipt = {'status':status, 'operation':'ask-recording',
                'rows':entries, 'metrics':metrics, 'filters':dict(sorted(reasons.items())),
                'query':{'effective':terms.changed,'follows_context':terms.carried,
                         'changes':[asdict(span) for span in terms.rewrites]},
                'business_checks':policy.review,'retrieval_paths':retrieval.route_counts, 'versions':{'terms':terms.edition,'index':retrieval.edition,
                    'policy':policy.edition,'receipt':policy.edition},
                'business_result':operational_view(entries,reasons,terms), 'copy_authorization': copy_authorization(entries,metrics)}
+    if signoff is not None:
+        report = signoff.to_dict()
+        receipt['signoff'] = report
+        # Mirror keys for callers that address the signing receipt by its
+        # operational name; both views are the same deterministic ledger.
+        receipt['signing'] = report
+        receipt['signoff_status'] = signoff.status
+        receipt['receipt_state'] = signoff.outcome
+        receipt['outcome_label'] = signoff.label
     return Receipt(policy.edition, terms.stamp, policy.signal_head, frame.request, receipt)
 
 

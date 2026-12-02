@@ -5,6 +5,7 @@ from .agreement_passages import service as finder
 from .ensemble_scope import service as review
 from .permission_events import service as signals
 from .copy_advice import service as results
+from .copy_advice.signoff import build_signoff, resolve_check_budget
 from .domain import MARKET, FIELD_RULES
 from .primitives import Principal, Problem, RequestFrame, integer, key, moment, record, vector
 from .store import Store
@@ -28,7 +29,9 @@ class QuerySession:
         parsed = language.prepare(request,self.release,transcript)
         candidates = finder.retrieve(parsed,self.release,request,snapshot)
         output = review.decide(candidates,snapshot,request,parsed)
-        return results.issue(self.conn,earlier,self.owner,token,request,parsed,candidates,output)
+        budget = resolve_check_budget(raw, request)
+        signoff = build_signoff(request, parsed, candidates, output, budget)
+        return results.issue(self.conn,earlier,self.owner,token,request,parsed,candidates,output,signoff)
 
 
 class Desk:

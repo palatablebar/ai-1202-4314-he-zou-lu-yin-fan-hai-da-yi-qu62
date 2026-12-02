@@ -92,6 +92,34 @@ class Postings:
                 measure[name] = 0.05
         return measure
 
+    def session_code_recall(self, terms, eligible):
+        """Character-level recall for the 场次代号 (edition tag).
+
+        The edition code lives in the structured ``fields`` block rather than
+        the indexed label/body/tags text, so the term likelihood lane never
+        sees it.  Character bigrams of code-like query tokens are matched
+        against the record's ``fields.edition_tag``; hits are returned on the
+        ``character`` route so they still enter sign-off verification.
+        """
+        def bigrams(value):
+            normalized = searchable(value)
+            return {normalized[i:i+2] for i in range(max(0, len(normalized)-1))}
+        requested = set()
+        for term in terms:
+            normalized = searchable(term)
+            if re.search(r'\d|[a-z0-9]-[a-z0-9]', normalized):
+                requested |= bigrams(normalized)
+        if not requested:
+            return {}
+        measure = {}
+        for name in eligible:
+            code = str(self.documents[name]['fields'].get('edition_tag') or '')
+            target = bigrams(code)
+            common = requested & target
+            if common:
+                measure[name] = len(common)/max(1, len(requested | target)) + 0.5
+        return measure
+
 
 def rank_fuse(channels, cap):
     ledger = defaultdict(list)
